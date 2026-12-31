@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#020617">
+  <title>PET - Disponibilidade 2026</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <?!= include('Stylesheet'); ?>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen selection:bg-indigo-500 selection:text-white">
+
+  <!-- TELA DE ACESSO -->
+  <section id="auth-screen" class="auth-bg min-h-screen flex items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-5xl">
+      <div class="grid lg:grid-cols-[.9fr_1.1fr] gap-5 lg:gap-8 items-stretch">
+        <div class="hidden lg:flex rounded-3xl border border-indigo-500/20 bg-gradient-to-br from-indigo-950/70 via-slate-900 to-emerald-950/40 p-8 flex-col justify-between shadow-2xl">
+          <div>
+            <div class="w-14 h-14 rounded-2xl bg-gradient-to-tr from-indigo-600 to-emerald-500 flex items-center justify-center text-2xl shadow-lg shadow-indigo-500/20">
+              <i class="fa-solid fa-calendar-check"></i>
+            </div>
+            <p class="mt-8 text-xs font-bold uppercase tracking-[.2em] text-indigo-300">PET • Gestão de horários</p>
+            <h1 class="mt-3 text-4xl font-black leading-tight">Disponibilidade para reuniões e eventos</h1>
+            <p class="mt-4 text-sm leading-6 text-slate-400">Cada integrante possui um acesso individual. Gestão Ágil e Orientador têm acesso administrativo ao painel completo.</p>
+          </div>
+          <div class="mt-10 space-y-3 text-sm text-slate-300">
+            <div class="flex gap-3"><i class="fa-solid fa-shield-halved text-emerald-400 mt-1"></i><span>CPF e RG são transformados em hashes e não ficam gravados em texto puro.</span></div>
+            <div class="flex gap-3"><i class="fa-solid fa-mobile-screen-button text-indigo-400 mt-1"></i><span>Interface adaptada para celular, tablet e computador.</span></div>
+            <div class="flex gap-3"><i class="fa-solid fa-rotate text-amber-400 mt-1"></i><span>Se perder a senha, gere uma nova; a anterior deixa de funcionar.</span></div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-3xl border border-slate-800 p-5 sm:p-7 shadow-2xl">
+          <div class="flex items-center gap-3 lg:hidden mb-6">
+            <div class="w-11 h-11 rounded-xl bg-gradient-to-tr from-indigo-600 to-emerald-500 flex items-center justify-center"><i class="fa-solid fa-calendar-check"></i></div>
+            <div><h1 class="font-black text-lg">PET • Horários 2026</h1><p class="text-xs text-slate-400">Acesso individual</p></div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1 mb-6">
+            <button id="auth-tab-register" onclick="switchAuthMode('register')" class="rounded-lg px-3 py-2.5 text-xs font-bold bg-indigo-600 text-white">Gerar / redefinir acesso</button>
+            <button id="auth-tab-login" onclick="switchAuthMode('login')" class="rounded-lg px-3 py-2.5 text-xs font-bold text-slate-400 hover:text-white">Entrar com senha</button>
+          </div>
+
+          <form id="register-form" onsubmit="submitRegistration(event)" class="space-y-4">
+            <div>
+              <p class="text-xs font-bold uppercase tracking-wider text-indigo-400">Primeiro acesso ou senha perdida</p>
+              <h2 class="text-2xl font-black mt-1">Identifique-se</h2>
+              <p class="text-xs text-slate-400 mt-1">Ao concluir, uma nova senha será gerada. Se já existia uma senha, ela será substituída.</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-2">Nome completo</label>
+              <input id="reg-name" autocomplete="name" required maxlength="120" placeholder="Seu nome completo" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15">
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-2">CPF</label>
+                <input id="reg-cpf" inputmode="numeric" autocomplete="off" required maxlength="14" placeholder="000.000.000-00" oninput="maskCpfInput(this)" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15">
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-300 mb-2">RG</label>
+                <input id="reg-rg" autocomplete="off" required maxlength="24" placeholder="Seu RG" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15">
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-2">Departamento</label>
+              <div class="relative">
+                <select id="reg-department" required onchange="toggleAdminSecurityField()" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 pr-10 text-sm outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15">
+                  <option value="" selected disabled>Selecione seu departamento</option>
+                  <option>Marketing</option><option>Patrimônio</option><option>Documentação</option><option>Gestão Ágil</option><option>Orientador</option>
+                </select>
+                <i class="fa-solid fa-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"></i>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-2"><i class="fa-solid fa-shield-halved mr-1"></i> Gestão Ágil e Orientador só recebem acesso administrativo após autorização.</p>
+            </div>
+
+            <div id="admin-security-field" class="hidden rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4">
+              <label class="block text-xs font-semibold text-amber-300 mb-2">Chave administrativa inicial <span class="text-slate-500 font-normal">(opcional)</span></label>
+              <div class="relative">
+                <input id="reg-admin-key" type="password" autocomplete="off" maxlength="64" placeholder="Use apenas se o responsável forneceu uma chave" class="w-full rounded-xl border-2 border-amber-500/25 bg-slate-950 px-4 py-3 pr-12 text-sm uppercase outline-none focus:border-amber-400 focus:ring-4 focus:ring-amber-500/10">
+                <button type="button" onclick="toggleAdminKeyVisibility()" class="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-slate-400 hover:text-white"><i id="admin-key-eye" class="fa-solid fa-eye"></i></button>
+              </div>
+              <p class="mt-2 text-[11px] leading-5 text-slate-400">Se você já foi autorizado anteriormente, deixe em branco. Sem autorização ou chave válida, o cadastro será criado normalmente, mas sem acesso ao painel administrativo.</p>
+            </div>
+
+            <p id="register-error" class="hidden text-xs text-rose-400 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3"></p>
+            <button id="register-submit" type="submit" class="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 px-5 py-3.5 text-sm font-black text-white shadow-lg shadow-indigo-600/20 hover:from-indigo-500 hover:to-indigo-400">
+              <i class="fa-solid fa-check mr-2"></i> Concluído — gerar minha senha
+            </button>
+          </form>
+
+          <form id="login-form" onsubmit="submitLogin(event)" class="space-y-4 hidden">
+            <div>
+              <p class="text-xs font-bold uppercase tracking-wider text-emerald-400">Já possuo acesso</p>
+              <h2 class="text-2xl font-black mt-1">Entrar</h2>
+              <p class="text-xs text-slate-400 mt-1">Use o nome cadastrado e a senha que foi gerada para você.</p>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-2">Nome completo</label>
+              <input id="login-name" autocomplete="username" required maxlength="120" placeholder="Seu nome completo" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 mb-2">Senha</label>
+              <div class="relative">
+                <input id="login-password" type="password" autocomplete="current-password" required maxlength="20" placeholder="Sua senha de acesso" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 pr-12 text-sm uppercase outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15">
+                <button type="button" onclick="togglePasswordVisibility()" class="absolute right-2 top-1/2 -translate-y-1/2 w-10 h-10 rounded-lg text-slate-400 hover:text-white"><i id="password-eye" class="fa-solid fa-eye"></i></button>
+              </div>
+            </div>
+            <p id="login-error" class="hidden text-xs text-rose-400 rounded-xl border border-rose-500/20 bg-rose-500/10 p-3"></p>
+            <button id="login-submit" type="submit" class="w-full rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-600/20 hover:bg-emerald-500"><i class="fa-solid fa-right-to-bracket mr-2"></i> Entrar</button>
+            <button type="button" onclick="switchAuthMode('register')" class="w-full text-xs font-semibold text-indigo-300 hover:text-indigo-200">Perdi minha senha — gerar outra</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- APLICAÇÃO -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col">
+    <header class="bg-slate-900/95 backdrop-blur border-b border-slate-800 sticky top-0 z-40">
+      <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3 justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-tr from-indigo-600 to-emerald-500 flex items-center justify-center shadow-lg shadow-indigo-500/15"><i class="fa-solid fa-calendar-check"></i></div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 min-w-0"><h1 class="font-black text-base sm:text-lg truncate">PET • Horários</h1><span id="role-badge" class="hidden shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border"></span></div>
+            <p id="header-user" class="text-[11px] sm:text-xs text-slate-400 truncate"></p>
+          </div>
+        </div>
+
+        <nav id="main-nav" class="nav-scroll order-3 sm:order-2 w-full sm:w-auto flex overflow-x-auto gap-1 rounded-xl border border-slate-800 bg-slate-950 p-1.5">
+          <button onclick="switchAppView('schedule')" id="nav-schedule" class="app-nav-btn shrink-0 px-4 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white"><i class="fa-solid fa-calendar-days mr-1.5"></i> Horários</button>
+          <button onclick="switchAppView('dashboard')" id="nav-dashboard" class="app-nav-btn admin-only hidden shrink-0 px-4 py-2 text-xs font-bold rounded-lg text-slate-400"><i class="fa-solid fa-chart-pie mr-1.5"></i> Painel</button>
+          <button onclick="switchAppView('members')" id="nav-members" class="app-nav-btn admin-only hidden shrink-0 px-4 py-2 text-xs font-bold rounded-lg text-slate-400"><i class="fa-solid fa-users-gear mr-1.5"></i> Membros</button>
+        </nav>
+
+        <button onclick="logout()" class="order-2 sm:order-3 shrink-0 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 hover:bg-slate-700"><i class="fa-solid fa-arrow-right-from-bracket sm:mr-1"></i><span class="hidden sm:inline"> Sair</span></button>
+      </div>
+    </header>
+
+    <main class="flex-grow max-w-7xl w-full mx-auto p-4 md:p-6">
+      <!-- HORÁRIOS -->
+      <section id="view-schedule" class="space-y-4 md:space-y-6">
+        <div id="admin-pending-notice" class="hidden rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4 text-sm text-amber-100">
+          <div class="flex items-start gap-3"><i class="fa-solid fa-shield-halved text-amber-400 mt-0.5"></i><div><p class="font-black">Acesso administrativo aguardando autorização</p><p class="mt-1 text-xs leading-5 text-amber-100/70">Seu departamento é administrativo, mas o painel completo permanece bloqueado até um administrador autorizado liberar seu perfil. Você pode preencher e atualizar seus próprios horários normalmente.</p></div></div>
+        </div>
+        <div class="rounded-2xl border border-slate-800 bg-gradient-to-r from-slate-900 via-indigo-950/35 to-slate-900 p-4 sm:p-5 shadow-xl">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-xs font-bold uppercase tracking-wider text-indigo-400"><i class="fa-solid fa-user-clock mr-1.5"></i> Disponibilidade semanal</p>
+              <h2 id="schedule-title" class="text-xl md:text-2xl font-black mt-1 truncate">Meus horários</h2>
+              <p id="schedule-subtitle" class="text-xs text-slate-400 mt-1">Marque somente os blocos em que você está livre.</p>
+            </div>
+            <div id="admin-schedule-selector-wrap" class="admin-only hidden w-full md:w-80">
+              <label class="block text-[10px] uppercase font-bold text-slate-500 mb-1.5">Editar horários de</label>
+              <div class="relative">
+                <select id="admin-member-select" onchange="adminSelectScheduleMember()" class="w-full rounded-xl border-2 border-indigo-500/40 bg-slate-950 px-4 py-3 pr-10 text-sm font-semibold outline-none focus:border-indigo-400"></select>
+                <i class="fa-solid fa-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-indigo-400 pointer-events-none"></i>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-lg">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p class="text-xs text-slate-400">Status</p>
+              <div class="flex items-center gap-2 mt-1"><span id="schedule-status" class="text-xs font-bold rounded-full border px-2.5 py-1"></span><span id="schedule-updated" class="text-[11px] text-slate-500"></span></div>
+            </div>
+            <div class="grid grid-cols-2 sm:flex gap-2 xs-stack">
+              <button onclick="selectAll(true)" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"><i class="fa-solid fa-check-double text-emerald-400 mr-1"></i> Marcar todos</button>
+              <button onclick="selectAll(false)" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700"><i class="fa-solid fa-xmark text-rose-400 mr-1"></i> Limpar</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="hidden md:block rounded-2xl border border-slate-800 bg-slate-900 p-4 md:p-6 shadow-xl overflow-x-auto">
+          <div class="min-w-[850px]"><table class="w-full border-collapse"><thead><tr>
+            <th class="p-3 text-left text-xs uppercase text-slate-400 bg-slate-950/70 border-b border-slate-800">Horário</th>
+            <th class="p-3 text-center text-xs uppercase text-slate-300 bg-slate-950/70 border-b border-slate-800">Segunda</th>
+            <th class="p-3 text-center text-xs uppercase text-slate-300 bg-slate-950/70 border-b border-slate-800">Terça</th>
+            <th class="p-3 text-center text-xs uppercase text-slate-300 bg-slate-950/70 border-b border-slate-800">Quarta</th>
+            <th class="p-3 text-center text-xs uppercase text-slate-300 bg-slate-950/70 border-b border-slate-800">Quinta</th>
+            <th class="p-3 text-center text-xs uppercase text-slate-300 bg-slate-950/70 border-b border-slate-800">Sexta</th>
+          </tr></thead><tbody id="schedule-body"></tbody></table></div>
+        </div>
+        <div id="schedule-mobile" class="md:hidden space-y-3"></div>
+
+        <div class="sticky bottom-0 z-30 -mx-4 px-4 py-3 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent md:static md:bg-none md:p-0 md:mx-0">
+          <button id="save-schedule-btn" onclick="saveSchedule()" class="w-full md:w-auto md:float-right rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 px-7 py-3.5 text-sm font-black text-white shadow-xl shadow-emerald-600/20 hover:from-emerald-500 hover:to-teal-400"><i class="fa-solid fa-circle-check mr-2"></i> Concluir horários</button>
+          <div class="clear-both"></div>
+        </div>
+      </section>
+
+      <!-- PAINEL ADMIN -->
+      <section id="view-dashboard" class="admin-only hidden space-y-5">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[11px] text-slate-400">Membros ativos</p><h3 id="stat-members" class="text-2xl font-black mt-1">0</h3></div>
+          <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4"><p class="text-[11px] text-slate-400">Responderam</p><h3 id="stat-filled" class="text-2xl font-black text-emerald-400 mt-1">0</h3></div>
+          <div class="col-span-2 lg:col-span-1 rounded-2xl border border-amber-500/20 bg-slate-900 p-4"><p class="text-[11px] text-slate-400">Melhor horário</p><h3 id="stat-best" class="text-sm font-black text-amber-300 mt-1">Aguardando...</h3></div>
+          <div class="col-span-2 lg:col-span-1 rounded-2xl border border-slate-800 bg-slate-900 p-4 flex items-center gap-2"><button onclick="refreshAdminData(true)" class="flex-1 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold hover:bg-indigo-500"><i class="fa-solid fa-rotate mr-1"></i> Atualizar</button><button onclick="exportToExcel()" class="flex-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold hover:bg-emerald-500"><i class="fa-solid fa-file-excel mr-1"></i> XLSX</button></div>
+        </div>
+
+        <div class="rounded-2xl border border-indigo-500/20 bg-gradient-to-r from-indigo-950/50 via-slate-900 to-slate-900 p-5 shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2"><div><p class="text-xs font-bold uppercase tracking-wider text-amber-400"><i class="fa-solid fa-trophy mr-1"></i> Melhor opção</p><h3 id="best-title" class="text-xl font-black mt-1">Aguardando respostas...</h3><p id="best-detail" class="text-xs text-slate-400 mt-1"></p></div><button id="best-details-btn" disabled class="rounded-xl bg-slate-800 px-4 py-2 text-xs font-bold disabled:opacity-40">Ver participantes</button></div>
+          <div id="best-members" class="flex flex-wrap gap-2 mt-4"></div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 md:p-5 shadow-xl">
+          <h3 class="font-black">Top 5 horários</h3><div id="top5" class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-4"></div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 md:p-5 shadow-xl">
+          <div class="mb-4"><h3 class="font-black">Mapa de disponibilidade</h3><p class="text-xs text-slate-400">Clique em um bloco para ver disponíveis, ocupados e sem resposta.</p></div>
+          <div class="hidden md:block overflow-x-auto"><div class="min-w-[850px]"><table class="w-full"><thead><tr><th class="p-3 text-left text-xs text-slate-400 bg-slate-950">Horário</th><th class="p-3 text-xs bg-slate-950">Segunda</th><th class="p-3 text-xs bg-slate-950">Terça</th><th class="p-3 text-xs bg-slate-950">Quarta</th><th class="p-3 text-xs bg-slate-950">Quinta</th><th class="p-3 text-xs bg-slate-950">Sexta</th></tr></thead><tbody id="heatmap-body"></tbody></table></div></div>
+          <div id="heatmap-mobile" class="md:hidden space-y-3"></div>
+        </div>
+
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 md:p-5 shadow-xl"><h3 class="font-black">Status da equipe</h3><div id="status-grid" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4"></div></div>
+      </section>
+
+      <!-- MEMBROS ADMIN -->
+      <section id="view-members" class="admin-only hidden space-y-5">
+        <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 md:p-5 shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3"><div><p class="text-xs uppercase font-bold tracking-wider text-indigo-400">Administração</p><h2 class="text-xl font-black">Membros</h2><p class="text-xs text-slate-400">Adicione, edite ou remova integrantes e controle quem possui permissão administrativa. Senhas não ficam visíveis.</p></div><button onclick="openMemberModal()" class="rounded-xl bg-indigo-600 px-4 py-3 text-xs font-black hover:bg-indigo-500"><i class="fa-solid fa-user-plus mr-1"></i> Adicionar membro</button></div>
+        </div>
+        <div class="hidden md:block rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-xl"><table class="w-full"><thead class="bg-slate-950"><tr><th class="p-3 text-left text-xs text-slate-400">Nome</th><th class="p-3 text-left text-xs text-slate-400">Departamento</th><th class="p-3 text-center text-xs text-slate-400">Acesso</th><th class="p-3 text-center text-xs text-slate-400">Permissão admin</th><th class="p-3 text-center text-xs text-slate-400">Horários</th><th class="p-3 text-right text-xs text-slate-400">Ações</th></tr></thead><tbody id="members-table-body" class="divide-y divide-slate-800"></tbody></table></div>
+        <div id="members-mobile" class="md:hidden space-y-3"></div>
+      </section>
+    </main>
+
+    <footer class="border-t border-slate-800 bg-slate-950 py-4 text-center text-[11px] text-slate-500">PET • Sistema unificado de disponibilidade 2026</footer>
+  </div>
+
+  <!-- MODAL SENHA -->
+  <div id="password-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md rounded-3xl border border-emerald-500/30 bg-slate-900 p-6 shadow-2xl">
+      <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center text-xl"><i class="fa-solid fa-key"></i></div>
+      <p class="mt-4 text-xs uppercase font-bold tracking-wider text-emerald-400">Senha gerada</p><h3 class="text-2xl font-black mt-1">Guarde esta senha</h3>
+      <p class="text-xs text-slate-400 mt-2">Ela será usada nos próximos acessos. Ao gerar outra senha, esta deixa de funcionar.</p>
+      <div class="mt-5 rounded-2xl border border-slate-700 bg-slate-950 p-4 text-center"><span id="generated-password" class="password-code text-2xl sm:text-3xl font-black text-white"></span></div>
+      <div class="grid grid-cols-2 gap-2 mt-4"><button onclick="copyGeneratedPassword()" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-3 text-xs font-bold"><i class="fa-solid fa-copy mr-1"></i> Copiar senha</button><button onclick="continueAfterPassword()" class="rounded-xl bg-emerald-600 px-3 py-3 text-xs font-black hover:bg-emerald-500">Continuar <i class="fa-solid fa-arrow-right ml-1"></i></button></div>
+    </div>
+  </div>
+
+  <!-- MODAL DETALHES HORÁRIO -->
+  <div id="slot-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-800 bg-slate-900 p-5 sm:p-6 shadow-2xl relative"><button onclick="closeSlotModal()" class="absolute top-4 right-4 w-10 h-10 rounded-xl text-slate-400 hover:bg-slate-800 hover:text-white"><i class="fa-solid fa-xmark"></i></button><p id="slot-modal-day" class="text-xs font-bold uppercase tracking-wider text-indigo-400"></p><h3 id="slot-modal-title" class="text-xl font-black mt-1 pr-10"></h3><div class="grid sm:grid-cols-3 gap-3 mt-5"><div class="rounded-xl border border-emerald-500/20 bg-slate-950 p-3"><h4 class="text-xs font-bold text-emerald-400">Disponíveis <span id="slot-free-count"></span></h4><ul id="slot-free-list" class="mt-2 space-y-1 text-xs text-slate-300"></ul></div><div class="rounded-xl border border-rose-500/20 bg-slate-950 p-3"><h4 class="text-xs font-bold text-rose-400">Ocupados <span id="slot-busy-count"></span></h4><ul id="slot-busy-list" class="mt-2 space-y-1 text-xs text-slate-400"></ul></div><div class="rounded-xl border border-amber-500/20 bg-slate-950 p-3"><h4 class="text-xs font-bold text-amber-400">Sem resposta <span id="slot-pending-count"></span></h4><ul id="slot-pending-list" class="mt-2 space-y-1 text-xs text-slate-400"></ul></div></div></div>
+  </div>
+
+  <!-- MODAL MEMBRO -->
+  <div id="member-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-6 shadow-2xl relative"><button onclick="closeMemberModal()" class="absolute right-4 top-4 w-10 h-10 rounded-xl text-slate-400 hover:bg-slate-800"><i class="fa-solid fa-xmark"></i></button><p class="text-xs uppercase font-bold tracking-wider text-indigo-400">Administração</p><h3 id="member-modal-title" class="text-xl font-black mt-1">Adicionar membro</h3><input id="member-edit-id" type="hidden"><div class="mt-5 space-y-4"><div><label class="block text-xs font-semibold text-slate-300 mb-2">Nome completo</label><input id="member-name" maxlength="120" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none focus:border-indigo-500"></div><div><label class="block text-xs font-semibold text-slate-300 mb-2">Departamento</label><div class="relative"><select id="member-department" class="w-full rounded-xl border-2 border-slate-700 bg-slate-950 px-4 py-3 pr-10 text-sm outline-none focus:border-indigo-500"><option value="">Pendente / não definido</option><option>Marketing</option><option>Patrimônio</option><option>Documentação</option><option>Gestão Ágil</option><option>Orientador</option></select><i class="fa-solid fa-chevron-down absolute right-4 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"></i></div></div><p id="member-error" class="hidden text-xs text-rose-400"></p><button onclick="saveMemberAdmin()" class="w-full rounded-xl bg-indigo-600 px-4 py-3 text-xs font-black hover:bg-indigo-500"><i class="fa-solid fa-floppy-disk mr-1"></i> Salvar membro</button></div></div>
+  </div>
+
+  <!-- MODAL REMOVER -->
+  <div id="remove-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4"><div class="w-full max-w-md rounded-3xl border border-rose-500/30 bg-slate-900 p-6 shadow-2xl"><p class="text-xs uppercase font-bold tracking-wider text-rose-400">Confirmar remoção</p><h3 class="text-xl font-black mt-1">Remover membro?</h3><p id="remove-name" class="mt-3 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm font-bold text-rose-300"></p><p class="text-xs text-slate-400 mt-3">O cadastro será desativado e os horários salvos serão removidos.</p><input id="remove-id" type="hidden"><div class="grid grid-cols-2 gap-2 mt-5"><button onclick="closeRemoveModal()" class="rounded-xl border border-slate-700 bg-slate-800 px-3 py-3 text-xs font-bold">Cancelar</button><button onclick="confirmRemoveMember()" class="rounded-xl bg-rose-600 px-3 py-3 text-xs font-black hover:bg-rose-500"><i class="fa-solid fa-trash mr-1"></i> Remover</button></div></div></div>
+
+  <div id="toast" class="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-sm z-[60] opacity-0 translate-y-8 pointer-events-none transition-all duration-300 rounded-xl bg-emerald-600 px-5 py-3 text-white shadow-2xl safe-bottom"><div class="flex items-center gap-3"><i id="toast-icon" class="fa-solid fa-circle-check"></i><span id="toast-msg" class="text-xs font-bold"></span></div></div>
+
+  <?!= include('JavaScript'); ?>
+</body>
+</html>

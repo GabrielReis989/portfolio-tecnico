@@ -1,0 +1,61 @@
+<style>
+  :root {
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { overflow-x: hidden; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #0f172a; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+  .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .grid-cell-check { transition: transform .15s ease, border-color .15s ease, background-color .15s ease; }
+  .grid-cell-check:hover { transform: translateY(-1px); }
+
+  select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    background-image: none !important;
+  }
+  select::-ms-expand { display: none; }
+
+  .auth-bg {
+    background:
+      radial-gradient(circle at 15% 10%, rgba(79,70,229,.20), transparent 32rem),
+      radial-gradient(circle at 90% 85%, rgba(16,185,129,.12), transparent 28rem),
+      #020617;
+  }
+
+  .glass-card {
+    background: rgba(15, 23, 42, .88);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  .password-code {
+    letter-spacing: .24em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nav-scroll {
+    scrollbar-width: none;
+  }
+  .nav-scroll::-webkit-scrollbar { display: none; }
+
+  @media (max-width: 767px) {
+    button, input, select { min-height: 46px; }
+    input, select { font-size: 16px !important; }
+    .grid-cell-check:hover { transform: none; }
+    .mobile-edge { margin-left: -1rem; margin-right: -1rem; border-radius: 0 !important; }
+    .password-code { letter-spacing: .15em; }
+  }
+
+  @media (max-width: 420px) {
+    .xs-stack { grid-template-columns: 1fr !important; }
+  }
+</style>

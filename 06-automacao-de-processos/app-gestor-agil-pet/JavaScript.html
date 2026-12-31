@@ -1,0 +1,805 @@
+<script>
+  const STORAGE_TOKEN = 'pet_session_token_v3';
+  const DAYS = ['Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira'];
+  const TIME_SLOTS = [
+    '07:00 - 08:40', '08:40 - 10:20', '10:20 - 12:00',
+    '12:00 - 13:40', '13:40 - 15:20', '15:20 - 17:00',
+    '17:00 - 18:40', '18:40 - 20:20', '20:20 - 21:00'
+  ];
+
+  let sessionToken = localStorage.getItem(STORAGE_TOKEN) || '';
+  let currentSession = null;
+  let currentUser = null;
+  let adminData = null;
+  let activeScheduleUserId = null;
+  let workingAvailability = emptySlots();
+  let workingSubmitted = false;
+  let pendingPasswordSession = null;
+  let refreshTimer = null;
+
+  document.addEventListener('DOMContentLoaded', () => {
+    renderScheduleSkeleton();
+    if (sessionToken) restoreSession();
+    else showAuth();
+  });
+
+  function $(id) { return document.getElementById(id); }
+
+  function emptySlots() {
+    const out = {};
+    DAYS.forEach((_, d) => TIME_SLOTS.forEach((__, s) => out[`${d}_${s}`] = false));
+    return out;
+  }
+
+  function cloneSlots(src) {
+    const out = emptySlots();
+    Object.keys(out).forEach(k => out[k] = src && src[k] === true);
+    return out;
+  }
+
+  function maskCpfInput(input) {
+    let v = input.value.replace(/\D/g, '').slice(0, 11);
+    if (v.length > 9) v = v.replace(/(\d{3})(\d{3})(\d{3})(\d{0,2})/, '$1.$2.$3-$4');
+    else if (v.length > 6) v = v.replace(/(\d{3})(\d{3})(\d{0,3})/, '$1.$2.$3');
+    else if (v.length > 3) v = v.replace(/(\d{3})(\d{0,3})/, '$1.$2');
+    input.value = v;
+  }
+
+  function toggleAdminSecurityField() {
+    const dep = $('reg-department') ? $('reg-department').value : '';
+    const show = dep === 'Gestão Ágil' || dep === 'Orientador';
+    const wrap = $('admin-security-field');
+    if (wrap) wrap.classList.toggle('hidden', !show);
+    if (!show && $('reg-admin-key')) $('reg-admin-key').value = '';
+  }
+
+  function toggleAdminKeyVisibility() {
+    const input = $('reg-admin-key');
+    const icon = $('admin-key-eye');
+    if (!input || !icon) return;
+    input.type = input.type === 'password' ? 'text' : 'password';
+    icon.className = input.type === 'password' ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash';
+  }
+
+  function setLoading(buttonId, loading, text) {
+    const btn = $(buttonId);
+    if (!btn) return;
+    if (loading) {
+      btn.dataset.oldHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i>${text || 'Carregando...'}`;
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.oldHtml) btn.innerHTML = btn.dataset.oldHtml;
+    }
+  }
+
+  function switchAuthMode(mode) {
+    const register = mode === 'register';
+    $('register-form').classList.toggle('hidden', !register);
+    $('login-form').classList.toggle('hidden', register);
+    $('auth-tab-register').className = register
+      ? 'rounded-lg px-3 py-2.5 text-xs font-bold bg-indigo-600 text-white'
+      : 'rounded-lg px-3 py-2.5 text-xs font-bold text-slate-400 hover:text-white';
+    $('auth-tab-login').className = !register
+      ? 'rounded-lg px-3 py-2.5 text-xs font-bold bg-emerald-600 text-white'
+      : 'rounded-lg px-3 py-2.5 text-xs font-bold text-slate-400 hover:text-white';
+    hideAuthErrors();
+  }
+
+  function hideAuthErrors() {
+    ['register-error', 'login-error'].forEach(id => {
+      $(id).classList.add('hidden');
+      $(id).textContent = '';
+    });
+  }
+
+  function showAuthError(id, message) {
+    const el = $(id);
+    el.textContent = message || 'Ocorreu um erro.';
+    el.classList.remove('hidden');
+  }
+
+  function submitRegistration(event) {
+    event.preventDefault();
+    hideAuthErrors();
+    const payload = {
+      name: $('reg-name').value,
+      cpf: $('reg-cpf').value,
+      rg: $('reg-rg').value,
+      department: $('reg-department').value,
+      adminKey: $('reg-admin-key') ? $('reg-admin-key').value : ''
+    };
+    setLoading('register-submit', true, 'Gerando acesso...');
+    google.script.run
+      .withSuccessHandler(result => {
+        setLoading('register-submit', false);
+        pendingPasswordSession = result;
+        $('generated-password').textContent = result.password;
+        $('password-modal').classList.remove('hidden');
+        $('password-modal').classList.add('flex');
+      })
+      .withFailureHandler(err => {
+        setLoading('register-submit', false);
+        showAuthError('register-error', errorMessage(err));
+      })
+      .registerOrResetAccess(payload);
+  }
+
+  function submitLogin(event) {
+    event.preventDefault();
+    hideAuthErrors();
+    setLoading('login-submit', true, 'Entrando...');
+    google.script.run
+      .withSuccessHandler(result => {
+        setLoading('login-submit', false);
+        sessionToken = result.token;
+        localStorage.setItem(STORAGE_TOKEN, sessionToken);
+        applySession(result.session);
+      })
+      .withFailureHandler(err => {
+        setLoading('login-submit', false);
+        showAuthError('login-error', errorMessage(err));
+      })
+      .loginWithPassword($('login-name').value, $('login-password').value);
+  }
+
+  function togglePasswordVisibility() {
+    const input = $('login-password');
+    const icon = $('password-eye');
+    input.type = input.type === 'password' ? 'text' : 'password';
+    icon.className = input.type === 'password' ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash';
+  }
+
+  function copyGeneratedPassword() {
+    const value = $('generated-password').textContent.trim();
+    if (!value) return;
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(value).then(() => showToast('Senha copiada.'));
+    } else {
+      const area = document.createElement('textarea');
+      area.value = value;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+      showToast('Senha copiada.');
+    }
+  }
+
+  function continueAfterPassword() {
+    if (!pendingPasswordSession) return;
+    sessionToken = pendingPasswordSession.token;
+    localStorage.setItem(STORAGE_TOKEN, sessionToken);
+    const session = pendingPasswordSession.session;
+    pendingPasswordSession = null;
+    $('password-modal').classList.add('hidden');
+    $('password-modal').classList.remove('flex');
+    applySession(session);
+  }
+
+  function restoreSession() {
+    google.script.run
+      .withSuccessHandler(session => applySession(session))
+      .withFailureHandler(() => {
+        sessionToken = '';
+        localStorage.removeItem(STORAGE_TOKEN);
+        showAuth();
+      })
+      .getSessionData(sessionToken);
+  }
+
+  function applySession(session) {
+    currentSession = session;
+    currentUser = session.user;
+    adminData = session.adminData || null;
+    activeScheduleUserId = currentUser.id;
+    workingAvailability = cloneSlots(session.ownAvailability);
+    workingSubmitted = session.submitted === true;
+
+    $('auth-screen').classList.add('hidden');
+    $('app-shell').classList.remove('hidden');
+    $('header-user').textContent = `${currentUser.name} • ${currentUser.department}`;
+
+    const pendingNotice = $('admin-pending-notice');
+    if (pendingNotice) pendingNotice.classList.toggle('hidden', !currentUser.adminPending);
+
+    const badge = $('role-badge');
+    badge.classList.remove('hidden');
+    if (currentUser.isAdmin) {
+      badge.textContent = 'ADMIN';
+      badge.className = 'shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border bg-amber-500/10 text-amber-300 border-amber-500/30';
+      document.querySelectorAll('.admin-only').forEach(el => el.classList.remove('hidden'));
+      populateAdminScheduleSelector();
+      renderAdminViews();
+      startAdminRefresh();
+    } else {
+      badge.textContent = currentUser.adminPending ? 'AGUARDANDO ADMIN' : currentUser.department;
+      badge.className = currentUser.adminPending
+        ? 'shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border bg-amber-500/10 text-amber-300 border-amber-500/30'
+        : 'shrink-0 text-[10px] font-bold px-2 py-1 rounded-full border bg-indigo-500/10 text-indigo-300 border-indigo-500/30';
+      document.querySelectorAll('.admin-only').forEach(el => el.classList.add('hidden'));
+      stopAdminRefresh();
+    }
+
+    loadActiveSchedule();
+    switchAppView('schedule');
+  }
+
+  function showAuth() {
+    stopAdminRefresh();
+    $('app-shell').classList.add('hidden');
+    $('auth-screen').classList.remove('hidden');
+    switchAuthMode('register');
+  }
+
+  function logout() {
+    sessionToken = '';
+    currentSession = null;
+    currentUser = null;
+    adminData = null;
+    localStorage.removeItem(STORAGE_TOKEN);
+    showAuth();
+    showToast('Sessão encerrada.');
+  }
+
+  function switchAppView(view) {
+    if ((view === 'dashboard' || view === 'members') && (!currentUser || !currentUser.isAdmin)) return;
+    ['schedule', 'dashboard', 'members'].forEach(v => {
+      const section = $(`view-${v}`);
+      if (section) section.classList.toggle('hidden', v !== view);
+      const btn = $(`nav-${v}`);
+      if (btn) btn.className = v === view
+        ? 'app-nav-btn shrink-0 px-4 py-2 text-xs font-bold rounded-lg bg-indigo-600 text-white'
+        : 'app-nav-btn shrink-0 px-4 py-2 text-xs font-bold rounded-lg text-slate-400 hover:text-white hover:bg-slate-800';
+    });
+    if (view === 'dashboard' && currentUser.isAdmin) renderDashboard();
+    if (view === 'members' && currentUser.isAdmin) renderMembersAdmin();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ---------------- HORÁRIOS ----------------
+
+  function renderScheduleSkeleton() {
+    const tbody = $('schedule-body');
+    tbody.innerHTML = '';
+    TIME_SLOTS.forEach((slot, s) => {
+      const tr = document.createElement('tr');
+      tr.className = 'border-b border-slate-800/60';
+      let html = `<td class="p-3 text-xs font-bold text-slate-300 bg-slate-950/30">${slot}</td>`;
+      DAYS.forEach((_, d) => {
+        const key = `${d}_${s}`;
+        html += `<td class="p-2"><button id="slot-desktop-${key}" onclick="toggleSlot('${key}')" class="grid-cell-check w-full rounded-xl border border-slate-800 bg-slate-950/80 px-2 py-2.5 text-xs text-slate-500"><i class="fa-regular fa-square mr-1"></i> Ocupado</button></td>`;
+      });
+      tr.innerHTML = html;
+      tbody.appendChild(tr);
+    });
+
+    const mobile = $('schedule-mobile');
+    mobile.innerHTML = '';
+    DAYS.forEach((day, d) => {
+      const card = document.createElement('div');
+      card.className = 'rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-lg';
+      const rows = TIME_SLOTS.map((slot, s) => {
+        const key = `${d}_${s}`;
+        return `<div class="grid grid-cols-[116px_1fr] gap-2 items-center py-1.5"><span class="text-[11px] font-mono font-bold text-slate-400">${slot}</span><button id="slot-mobile-${key}" onclick="toggleSlot('${key}')" class="grid-cell-check rounded-xl border border-slate-800 bg-slate-950/80 px-2 py-2.5 text-xs text-slate-500"><i class="fa-regular fa-square mr-1"></i> Ocupado</button></div>`;
+      }).join('');
+      card.innerHTML = `<h3 class="text-sm font-black text-indigo-300 mb-2"><i class="fa-solid fa-calendar-day mr-2"></i>${day}</h3>${rows}`;
+      mobile.appendChild(card);
+    });
+  }
+
+  function populateAdminScheduleSelector() {
+    if (!currentUser || !currentUser.isAdmin || !adminData) return;
+    const select = $('admin-member-select');
+    select.innerHTML = '';
+    adminData.members.forEach(m => {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.textContent = `${m.name} — ${m.department}`;
+      select.appendChild(opt);
+    });
+    select.value = activeScheduleUserId || currentUser.id;
+  }
+
+  function adminSelectScheduleMember() {
+    activeScheduleUserId = $('admin-member-select').value;
+    loadActiveSchedule();
+  }
+
+  function getActiveMember() {
+    if (!currentUser) return null;
+    if (!currentUser.isAdmin) return { id: currentUser.id, name: currentUser.name, department: currentUser.department, submitted: currentSession.submitted, updatedAt: currentSession.availabilityUpdatedAt };
+    return adminData && adminData.members.find(m => m.id === activeScheduleUserId);
+  }
+
+  function loadActiveSchedule() {
+    const member = getActiveMember();
+    if (!member) return;
+
+    if (currentUser.isAdmin) {
+      workingAvailability = cloneSlots((adminData.availability || {})[member.id]);
+      workingSubmitted = member.submitted === true;
+    } else {
+      workingAvailability = cloneSlots(currentSession.ownAvailability);
+      workingSubmitted = currentSession.submitted === true;
+    }
+
+    $('schedule-title').textContent = currentUser.isAdmin && member.id !== currentUser.id ? `Horários de ${member.name}` : 'Meus horários';
+    $('schedule-subtitle').textContent = currentUser.isAdmin && member.id !== currentUser.id
+      ? `Você está editando a disponibilidade de ${member.name}.`
+      : 'Marque somente os blocos em que você está livre.';
+
+    renderScheduleValues();
+    renderScheduleStatus(member);
+  }
+
+  function renderScheduleValues() {
+    Object.keys(emptySlots()).forEach(key => {
+      const free = workingAvailability[key] === true;
+      [`slot-desktop-${key}`, `slot-mobile-${key}`].forEach(id => {
+        const btn = $(id);
+        if (!btn) return;
+        if (free) {
+          btn.className = 'grid-cell-check w-full rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-2 py-2.5 text-xs font-black text-emerald-400 shadow-sm shadow-emerald-500/10';
+          btn.innerHTML = '<i class="fa-solid fa-square-check mr-1"></i> LIVRE';
+        } else {
+          btn.className = 'grid-cell-check w-full rounded-xl border border-slate-800 bg-slate-950/80 px-2 py-2.5 text-xs font-semibold text-slate-500 hover:border-slate-700';
+          btn.innerHTML = '<i class="fa-regular fa-square mr-1"></i> Ocupado';
+        }
+      });
+    });
+  }
+
+  function renderScheduleStatus(member) {
+    const status = $('schedule-status');
+    const submitted = workingSubmitted;
+    status.textContent = submitted ? 'Horários já enviados' : 'Ainda não enviado';
+    status.className = submitted
+      ? 'text-xs font-bold rounded-full border px-2.5 py-1 bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+      : 'text-xs font-bold rounded-full border px-2.5 py-1 bg-amber-500/10 text-amber-300 border-amber-500/30';
+
+    const updated = member && member.updatedAt ? formatDateTime(member.updatedAt) : '';
+    $('schedule-updated').textContent = updated ? `Última atualização: ${updated}` : '';
+    $('save-schedule-btn').innerHTML = submitted
+      ? '<i class="fa-solid fa-rotate mr-2"></i> Atualizar horários'
+      : '<i class="fa-solid fa-circle-check mr-2"></i> Concluir horários';
+  }
+
+  function toggleSlot(key) {
+    workingAvailability[key] = !workingAvailability[key];
+    renderScheduleValues();
+  }
+
+  function selectAll(value) {
+    Object.keys(workingAvailability).forEach(k => workingAvailability[k] = value);
+    renderScheduleValues();
+  }
+
+  function saveSchedule() {
+    const member = getActiveMember();
+    if (!member) return;
+    setLoading('save-schedule-btn', true, workingSubmitted ? 'Atualizando...' : 'Salvando...');
+
+    const success = result => {
+      setLoading('save-schedule-btn', false);
+      if (currentUser.isAdmin && member.id !== currentUser.id) {
+        adminData = result;
+        populateAdminScheduleSelector();
+        const refreshed = adminData.members.find(m => m.id === member.id);
+        activeScheduleUserId = member.id;
+        workingAvailability = cloneSlots(adminData.availability[member.id]);
+        workingSubmitted = true;
+        renderScheduleValues();
+        renderScheduleStatus(refreshed);
+        renderAdminViews();
+      } else {
+        currentSession = result;
+        currentUser = result.user;
+        adminData = result.adminData || adminData;
+        workingAvailability = cloneSlots(result.ownAvailability);
+        workingSubmitted = result.submitted === true;
+        if (currentUser.isAdmin && adminData) {
+          populateAdminScheduleSelector();
+          activeScheduleUserId = currentUser.id;
+          renderAdminViews();
+        }
+        renderScheduleStatus(getActiveMember());
+      }
+      showToast(workingSubmitted ? 'Horários salvos com sucesso.' : 'Disponibilidade salva.');
+    };
+
+    const failure = err => {
+      setLoading('save-schedule-btn', false);
+      handleSessionAwareError(err);
+    };
+
+    if (currentUser.isAdmin && member.id !== currentUser.id) {
+      google.script.run.withSuccessHandler(success).withFailureHandler(failure).adminSaveAvailability(sessionToken, member.id, workingAvailability);
+    } else {
+      google.script.run.withSuccessHandler(success).withFailureHandler(failure).saveMyAvailability(sessionToken, workingAvailability);
+    }
+  }
+
+  // ---------------- ADMIN / PAINEL ----------------
+
+  function startAdminRefresh() {
+    stopAdminRefresh();
+    refreshTimer = setInterval(() => {
+      if (currentUser && currentUser.isAdmin) refreshAdminData(false);
+    }, 30000);
+  }
+
+  function stopAdminRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
+
+  function refreshAdminData(showMessage) {
+    if (!currentUser || !currentUser.isAdmin) return;
+    google.script.run
+      .withSuccessHandler(data => {
+        adminData = data;
+        if (!adminData.members.some(m => m.id === activeScheduleUserId)) activeScheduleUserId = currentUser.id;
+        populateAdminScheduleSelector();
+        renderAdminViews();
+        if (showMessage) showToast('Dados atualizados.');
+      })
+      .withFailureHandler(handleSessionAwareError)
+      .getAdminData(sessionToken);
+  }
+
+  function renderAdminViews() {
+    if (!currentUser || !currentUser.isAdmin || !adminData) return;
+    renderDashboard();
+    renderMembersAdmin();
+  }
+
+  function getSlotStats(key) {
+    const free = [], busy = [], pending = [];
+    (adminData.members || []).forEach(m => {
+      if (!m.submitted) pending.push(m.name);
+      else if (adminData.availability[m.id] && adminData.availability[m.id][key] === true) free.push(m.name);
+      else busy.push(m.name);
+    });
+    const responses = free.length + busy.length;
+    const pct = responses ? Math.round((free.length / responses) * 100) : 0;
+    return { free, busy, pending, responses, pct, freeCount: free.length };
+  }
+
+  function getRankedSlots() {
+    const ranked = [];
+    DAYS.forEach((day, d) => TIME_SLOTS.forEach((slot, s) => {
+      const key = `${d}_${s}`;
+      ranked.push({ day, slot, d, s, key, ...getSlotStats(key) });
+    }));
+    ranked.sort((a, b) => b.freeCount - a.freeCount || b.pct - a.pct || a.d - b.d || a.s - b.s);
+    return ranked;
+  }
+
+  function renderDashboard() {
+    if (!adminData) return;
+    const members = adminData.members || [];
+    const filled = members.filter(m => m.submitted).length;
+    const ranked = getRankedSlots();
+    const best = ranked[0];
+
+    $('stat-members').textContent = members.length;
+    $('stat-filled').textContent = `${filled}/${members.length}`;
+    $('stat-best').textContent = best && best.freeCount > 0 ? `${shortDay(best.day)} • ${best.slot}` : 'Aguardando...';
+
+    if (best && best.freeCount > 0) {
+      $('best-title').textContent = `${best.day} • ${best.slot}`;
+      $('best-detail').textContent = `${best.freeCount} disponível(is) entre ${best.responses} resposta(s) • ${best.pct}% dos que responderam.`;
+      $('best-members').innerHTML = best.free.map(n => `<span class="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">${escapeHtml(n)}</span>`).join('');
+      $('best-details-btn').disabled = false;
+      $('best-details-btn').onclick = () => openSlotModal(best.key);
+    } else {
+      $('best-title').textContent = 'Aguardando respostas...';
+      $('best-detail').textContent = 'Assim que houver disponibilidade salva, o melhor horário aparecerá aqui.';
+      $('best-members').innerHTML = '';
+      $('best-details-btn').disabled = true;
+    }
+
+    $('top5').innerHTML = ranked.slice(0, 5).map((item, idx) => `
+      <button onclick="openSlotModal('${item.key}')" class="text-left rounded-xl border ${idx === 0 ? 'border-amber-500/30 bg-amber-500/5' : 'border-slate-800 bg-slate-950/60'} p-3 hover:border-indigo-500/40">
+        <div class="flex justify-between items-center"><span class="text-[10px] font-black ${idx === 0 ? 'text-amber-400' : 'text-indigo-400'}">#${idx + 1}</span><span class="text-[10px] text-slate-500">${item.pct}%</span></div>
+        <p class="mt-2 text-xs font-black">${shortDay(item.day)}</p><p class="text-[11px] text-slate-400">${item.slot}</p><p class="mt-2 text-xs font-bold text-emerald-400">${item.freeCount} livre(s)</p>
+      </button>`).join('');
+
+    renderHeatmap();
+    $('status-grid').innerHTML = members.map(m => `
+      <div class="rounded-xl border ${m.submitted ? 'border-emerald-500/20' : 'border-amber-500/20'} bg-slate-950/60 p-3">
+        <div class="flex items-start justify-between gap-2"><div><p class="text-xs font-bold">${escapeHtml(m.name)}</p><p class="text-[10px] text-slate-500 mt-1">${escapeHtml(m.department)}</p></div><i class="fa-solid ${m.submitted ? 'fa-circle-check text-emerald-400' : 'fa-clock text-amber-400'}"></i></div>
+        <p class="text-[10px] mt-2 ${m.registered ? 'text-indigo-300' : 'text-slate-500'}">${m.registered ? 'Acesso gerado' : 'Pré-cadastrado'}</p>
+      </div>`).join('');
+  }
+
+  function renderHeatmap() {
+    const body = $('heatmap-body');
+    body.innerHTML = '';
+    TIME_SLOTS.forEach((slot, s) => {
+      const tr = document.createElement('tr');
+      tr.className = 'border-b border-slate-800/60';
+      let html = `<td class="p-3 text-xs font-bold text-slate-400 bg-slate-950/30">${slot}</td>`;
+      DAYS.forEach((_, d) => {
+        const key = `${d}_${s}`;
+        const st = getSlotStats(key);
+        html += `<td class="p-2"><button onclick="openSlotModal('${key}')" class="w-full rounded-xl border ${heatClasses(st.pct, st.responses)} px-2 py-2.5 text-xs font-black">${st.freeCount}<span class="font-normal opacity-70">/${st.responses}</span></button></td>`;
+      });
+      tr.innerHTML = html;
+      body.appendChild(tr);
+    });
+
+    const mobile = $('heatmap-mobile');
+    mobile.innerHTML = '';
+    DAYS.forEach((day, d) => {
+      const card = document.createElement('div');
+      card.className = 'rounded-2xl border border-slate-800 bg-slate-950/40 p-4';
+      card.innerHTML = `<h4 class="text-sm font-black text-indigo-300 mb-2">${day}</h4>` + TIME_SLOTS.map((slot, s) => {
+        const key = `${d}_${s}`;
+        const st = getSlotStats(key);
+        return `<button onclick="openSlotModal('${key}')" class="w-full flex items-center justify-between rounded-xl border ${heatClasses(st.pct, st.responses)} px-3 py-2.5 mb-2"><span class="text-[11px] font-mono">${slot}</span><span class="text-xs font-black">${st.freeCount}/${st.responses}</span></button>`;
+      }).join('');
+      mobile.appendChild(card);
+    });
+  }
+
+  function heatClasses(pct, responses) {
+    if (!responses) return 'border-slate-800 bg-slate-900 text-slate-500';
+    if (pct >= 80) return 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300';
+    if (pct >= 50) return 'border-teal-500/40 bg-teal-500/15 text-teal-300';
+    if (pct >= 30) return 'border-amber-500/40 bg-amber-500/15 text-amber-300';
+    return 'border-rose-500/40 bg-rose-500/15 text-rose-300';
+  }
+
+  function openSlotModal(key) {
+    const [d, s] = key.split('_').map(Number);
+    const st = getSlotStats(key);
+    $('slot-modal-day').textContent = DAYS[d];
+    $('slot-modal-title').textContent = TIME_SLOTS[s];
+    $('slot-free-count').textContent = `(${st.free.length})`;
+    $('slot-busy-count').textContent = `(${st.busy.length})`;
+    $('slot-pending-count').textContent = `(${st.pending.length})`;
+    $('slot-free-list').innerHTML = listHtml(st.free, 'Nenhum');
+    $('slot-busy-list').innerHTML = listHtml(st.busy, 'Nenhum');
+    $('slot-pending-list').innerHTML = listHtml(st.pending, 'Nenhum');
+    $('slot-modal').classList.remove('hidden');
+    $('slot-modal').classList.add('flex');
+  }
+
+  function closeSlotModal() {
+    $('slot-modal').classList.add('hidden');
+    $('slot-modal').classList.remove('flex');
+  }
+
+  // ---------------- ADMIN / MEMBROS ----------------
+
+  function renderMembersAdmin() {
+    if (!adminData) return;
+    const rows = adminData.members || [];
+
+    const adminBadge = m => {
+      if (!m.adminEligible) return '<span class="text-[10px] text-slate-600">—</span>';
+      if (m.adminAuthorized) return '<span class="text-[10px] font-bold rounded-full border px-2 py-1 bg-emerald-500/10 border-emerald-500/20 text-emerald-300">Autorizado</span>';
+      if (m.registered) return '<span class="text-[10px] font-bold rounded-full border px-2 py-1 bg-amber-500/10 border-amber-500/20 text-amber-300">Aguardando</span>';
+      return '<span class="text-[10px] font-bold rounded-full border px-2 py-1 bg-slate-800 border-slate-700 text-slate-500">Sem cadastro</span>';
+    };
+
+    const adminAction = m => {
+      if (!m.adminEligible || !m.registered) return '';
+      if (m.adminAuthorized) {
+        const self = currentUser && m.id === currentUser.id;
+        return `<button ${self ? 'disabled title="Você não pode revogar a própria permissão"' : `onclick="revokeAdminMember('${m.id}')"`} class="w-9 h-9 rounded-lg ${self ? 'bg-slate-800 text-slate-600 cursor-not-allowed' : 'bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'}"><i class="fa-solid fa-shield-halved"></i></button>`;
+      }
+      return `<button onclick="authorizeAdminMember('${m.id}')" title="Autorizar como administrador" class="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"><i class="fa-solid fa-user-shield"></i></button>`;
+    };
+
+    $('members-table-body').innerHTML = rows.map(m => `
+      <tr>
+        <td class="p-3"><p class="text-xs font-bold">${escapeHtml(m.name)}</p></td>
+        <td class="p-3 text-xs text-slate-400">${escapeHtml(m.department)}</td>
+        <td class="p-3 text-center"><span class="text-[10px] font-bold rounded-full border px-2 py-1 ${m.registered ? 'bg-indigo-500/10 border-indigo-500/20 text-indigo-300' : 'bg-slate-800 border-slate-700 text-slate-400'}">${m.registered ? 'Gerado' : 'Pendente'}</span></td>
+        <td class="p-3 text-center">${adminBadge(m)}</td>
+        <td class="p-3 text-center"><span class="text-[10px] font-bold rounded-full border px-2 py-1 ${m.submitted ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300' : 'bg-amber-500/10 border-amber-500/20 text-amber-300'}">${m.submitted ? 'Enviado' : 'Pendente'}</span></td>
+        <td class="p-3"><div class="flex justify-end gap-2">${adminAction(m)}<button onclick="editMember('${m.id}')" class="w-9 h-9 rounded-lg bg-slate-800 text-indigo-300 hover:bg-slate-700"><i class="fa-solid fa-pen"></i></button><button onclick="askRemoveMember('${m.id}')" class="w-9 h-9 rounded-lg bg-rose-500/10 text-rose-400 hover:bg-rose-500/20"><i class="fa-solid fa-trash"></i></button></div></td>
+      </tr>`).join('');
+
+    $('members-mobile').innerHTML = rows.map(m => `
+      <div class="rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-lg">
+        <div class="flex items-start justify-between gap-3"><div class="min-w-0"><p class="text-sm font-black break-words">${escapeHtml(m.name)}</p><p class="text-xs text-slate-400 mt-1">${escapeHtml(m.department)}</p></div><div class="flex gap-2 shrink-0">${adminAction(m).replaceAll('w-9 h-9 rounded-lg','w-10 h-10 rounded-xl')}<button onclick="editMember('${m.id}')" class="w-10 h-10 rounded-xl bg-slate-800 text-indigo-300"><i class="fa-solid fa-pen"></i></button><button onclick="askRemoveMember('${m.id}')" class="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-400"><i class="fa-solid fa-trash"></i></button></div></div>
+        <div class="flex flex-wrap items-center gap-2 mt-3"><span class="text-[10px] rounded-full px-2 py-1 border ${m.registered ? 'border-indigo-500/20 text-indigo-300' : 'border-slate-700 text-slate-500'}">${m.registered ? 'Acesso gerado' : 'Pré-cadastrado'}</span><span class="text-[10px] rounded-full px-2 py-1 border ${m.submitted ? 'border-emerald-500/20 text-emerald-300' : 'border-amber-500/20 text-amber-300'}">${m.submitted ? 'Horários enviados' : 'Horários pendentes'}</span>${m.adminEligible ? adminBadge(m) : ''}</div>
+      </div>`).join('');
+  }
+
+  function authorizeAdminMember(id) {
+    const m = adminData && adminData.members.find(x => x.id === id);
+    if (!m) return;
+    if (!confirm(`Autorizar ${m.name} como administrador?\n\nEssa pessoa terá acesso ao painel, membros e horários de toda a equipe.`)) return;
+    google.script.run
+      .withSuccessHandler(data => {
+        adminData = data;
+        renderAdminViews();
+        showToast('Permissão administrativa concedida.');
+      })
+      .withFailureHandler(handleSessionAwareError)
+      .adminAuthorizeMember(sessionToken, id);
+  }
+
+  function revokeAdminMember(id) {
+    const m = adminData && adminData.members.find(x => x.id === id);
+    if (!m) return;
+    if (!confirm(`Revogar o acesso administrativo de ${m.name}?\n\nA pessoa continuará podendo acessar e atualizar os próprios horários.`)) return;
+    google.script.run
+      .withSuccessHandler(data => {
+        adminData = data;
+        renderAdminViews();
+        showToast('Permissão administrativa revogada.');
+      })
+      .withFailureHandler(handleSessionAwareError)
+      .adminRevokeMember(sessionToken, id);
+  }
+
+  function openMemberModal() {
+    $('member-edit-id').value = '';
+    $('member-name').value = '';
+    $('member-department').value = '';
+    $('member-modal-title').textContent = 'Adicionar membro';
+    $('member-error').classList.add('hidden');
+    $('member-modal').classList.remove('hidden');
+    $('member-modal').classList.add('flex');
+  }
+
+  function editMember(id) {
+    const m = adminData.members.find(x => x.id === id);
+    if (!m) return;
+    $('member-edit-id').value = m.id;
+    $('member-name').value = m.name;
+    $('member-department').value = ['Marketing','Patrimônio','Documentação','Gestão Ágil','Orientador'].includes(m.department) ? m.department : '';
+    $('member-modal-title').textContent = 'Editar membro';
+    $('member-error').classList.add('hidden');
+    $('member-modal').classList.remove('hidden');
+    $('member-modal').classList.add('flex');
+  }
+
+  function closeMemberModal() {
+    $('member-modal').classList.add('hidden');
+    $('member-modal').classList.remove('flex');
+  }
+
+  function saveMemberAdmin() {
+    const id = $('member-edit-id').value;
+    const payload = { name: $('member-name').value, department: $('member-department').value };
+    $('member-error').classList.add('hidden');
+    const runner = google.script.run
+      .withSuccessHandler(data => {
+        adminData = data;
+        closeMemberModal();
+        if (!adminData.members.some(m => m.id === activeScheduleUserId)) activeScheduleUserId = currentUser.id;
+        populateAdminScheduleSelector();
+        renderAdminViews();
+        showToast(id ? 'Membro atualizado.' : 'Membro adicionado.');
+      })
+      .withFailureHandler(err => {
+        $('member-error').textContent = errorMessage(err);
+        $('member-error').classList.remove('hidden');
+      });
+    if (id) runner.adminEditMember(sessionToken, id, payload);
+    else runner.adminAddMember(sessionToken, payload);
+  }
+
+  function askRemoveMember(id) {
+    const m = adminData.members.find(x => x.id === id);
+    if (!m) return;
+    $('remove-id').value = m.id;
+    $('remove-name').textContent = m.name;
+    $('remove-modal').classList.remove('hidden');
+    $('remove-modal').classList.add('flex');
+  }
+
+  function closeRemoveModal() {
+    $('remove-modal').classList.add('hidden');
+    $('remove-modal').classList.remove('flex');
+  }
+
+  function confirmRemoveMember() {
+    const id = $('remove-id').value;
+    google.script.run
+      .withSuccessHandler(data => {
+        adminData = data;
+        closeRemoveModal();
+        if (activeScheduleUserId === id) activeScheduleUserId = currentUser.id;
+        populateAdminScheduleSelector();
+        loadActiveSchedule();
+        renderAdminViews();
+        showToast('Membro removido.');
+      })
+      .withFailureHandler(handleSessionAwareError)
+      .adminRemoveMember(sessionToken, id);
+  }
+
+  function exportToExcel() {
+    if (!adminData || !window.XLSX) {
+      showToast('Não foi possível carregar o exportador.', 'error');
+      return;
+    }
+    const wb = XLSX.utils.book_new();
+    const ranked = getRankedSlots();
+    const summary = [
+      ['PET - Disponibilidade 2026'],
+      ['Gerado em', new Date().toLocaleString('pt-BR')],
+      ['Membros ativos', adminData.members.length],
+      ['Responderam', adminData.members.filter(m => m.submitted).length],
+      [],
+      ['Top 5', 'Dia', 'Horário', 'Livres', 'Respostas', '%']
+    ];
+    ranked.slice(0,5).forEach((r,i) => summary.push([i+1, r.day, r.slot, r.freeCount, r.responses, r.pct]));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summary), 'Resumo');
+
+    const matrix = [['Horário', ...DAYS]];
+    TIME_SLOTS.forEach((slot, s) => {
+      const row = [slot];
+      DAYS.forEach((_, d) => {
+        const st = getSlotStats(`${d}_${s}`);
+        row.push(`${st.freeCount}/${st.responses}`);
+      });
+      matrix.push(row);
+    });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(matrix), 'Mapa de Calor');
+
+    const details = [['Nome','Departamento','Acesso','Respondido', ...DAYS.flatMap(day => TIME_SLOTS.map(slot => `${day} ${slot}`))]];
+    adminData.members.forEach(m => {
+      const slots = adminData.availability[m.id] || {};
+      details.push([m.name, m.department, m.registered ? 'Sim' : 'Não', m.submitted ? 'Sim' : 'Não', ...Object.keys(emptySlots()).map(k => slots[k] ? 'LIVRE' : 'Ocupado')]);
+    });
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(details), 'Disponibilidades');
+    XLSX.writeFile(wb, `PET_Disponibilidade_${new Date().toISOString().slice(0,10)}.xlsx`);
+  }
+
+  // ---------------- UTILITÁRIOS ----------------
+
+  function showToast(message, type = 'success') {
+    const toast = $('toast');
+    $('toast-msg').textContent = message;
+    $('toast-icon').className = type === 'error' ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-circle-check';
+    toast.className = `fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:max-w-sm z-[60] transition-all duration-300 rounded-xl px-5 py-3 text-white shadow-2xl safe-bottom ${type === 'error' ? 'bg-rose-600' : 'bg-emerald-600'} opacity-100 translate-y-0`;
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => {
+      toast.classList.add('opacity-0', 'translate-y-8', 'pointer-events-none');
+    }, 3000);
+  }
+
+  function errorMessage(err) {
+    return err && err.message ? err.message : String(err || 'Ocorreu um erro.');
+  }
+
+  function handleSessionAwareError(err) {
+    const msg = errorMessage(err);
+    if (/sessão|expirou|inativo|removido/i.test(msg)) {
+      sessionToken = '';
+      localStorage.removeItem(STORAGE_TOKEN);
+      showAuth();
+    }
+    showToast(msg, 'error');
+  }
+
+  function formatDateTime(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function shortDay(day) {
+    return String(day).replace('-feira', '');
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+  }
+
+  function listHtml(items, emptyText) {
+    if (!items || !items.length) return `<li class="text-slate-600">${emptyText}</li>`;
+    return items.map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  }
+</script>
