@@ -2,6 +2,14 @@
 
 Aplicação web de gestão da disponibilidade dos integrantes do PET (Programa de Educação Tutorial). O projeto centraliza o registro de horários e apresenta uma visão consolidada para apoiar o planejamento de reuniões e atividades em equipe.
 
+## Demonstração visual
+
+![Demonstração do Gestor Ágil PET com dados fictícios: mapa de disponibilidade dos 45 horários e ranking dos melhores blocos](Gestor_Agil_PET_Demonstracao.png)
+
+A visualização foi produzida a partir de um teste isolado das funções de classificação e contagem de disponibilidade em JavaScript, com quatro integrantes fictícios. Dois dos três integrantes que responderam estão disponíveis nos dois horários mais bem classificados (67%). Em caso de empate, o horário mais cedo tem prioridade. A resposta pendente permanece separada do cálculo.
+
+A imagem apresenta os resultados do teste, não uma captura do sistema em produção.
+
 ## Funcionalidades presentes no código
 
 * Cadastro e autenticação dos integrantes, com perfis de acesso distintos.
